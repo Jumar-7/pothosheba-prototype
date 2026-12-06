@@ -27,6 +27,7 @@ export const AppShell: React.FC = () => {
     currentUser,
     logout,
     updateProfile,
+    changePassword,
     offlineMode,
     snapshot,
     lastToast,
@@ -36,15 +37,46 @@ export const AppShell: React.FC = () => {
   const navigate = useNavigate();
 
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileTab, setProfileTab] = useState<'profile' | 'password'>('profile');
   const [fullName, setFullName] = useState(currentUser?.full_name || '');
   const [email, setEmail] = useState(currentUser?.email || '');
   const [assignedZone, setAssignedZone] = useState(currentUser?.assigned_zone || '');
+  const [currentPw, setCurrentPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSuccess, setPwSuccess] = useState(false);
 
   const openProfile = () => {
     setFullName(currentUser?.full_name || '');
     setEmail(currentUser?.email || '');
     setAssignedZone(currentUser?.assigned_zone || '');
+    setProfileTab('profile');
+    setCurrentPw('');
+    setNewPw('');
+    setConfirmPw('');
+    setPwError(null);
+    setPwSuccess(false);
     setProfileOpen(true);
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    setPwSuccess(false);
+    if (newPw !== confirmPw) {
+      setPwError('New password and confirmation do not match.');
+      return;
+    }
+    const res = await changePassword(currentPw, newPw);
+    if (!res.success) {
+      setPwError(res.error || 'Could not change password.');
+    } else {
+      setPwSuccess(true);
+      setCurrentPw('');
+      setNewPw('');
+      setConfirmPw('');
+    }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -257,63 +289,157 @@ export const AppShell: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveProfile} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
-                />
-              </div>
-              {currentUser.role === 'TrafficOfficer' && (
+            <div className="flex gap-2 mb-4 border-b border-[#E2E8F0] pb-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setProfileTab('profile')}
+                className={`px-3 py-1.5 rounded font-semibold cursor-pointer ${
+                  profileTab === 'profile'
+                    ? 'bg-[#0F172A] text-white'
+                    : 'text-slate-600 hover:bg-[#F8F9FA]'
+                }`}
+              >
+                Profile Details
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('password')}
+                className={`px-3 py-1.5 rounded font-semibold cursor-pointer ${
+                  profileTab === 'password'
+                    ? 'bg-[#0F172A] text-white'
+                    : 'text-slate-600 hover:bg-[#F8F9FA]'
+                }`}
+              >
+                Change Password
+              </button>
+            </div>
+
+            {profileTab === 'profile' ? (
+              <form onSubmit={handleSaveProfile} className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Assigned Zone
+                    Full Name
                   </label>
-                  <select
-                    value={assignedZone}
-                    onChange={(e) => setAssignedZone(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white"
-                  >
-                    <option value="Farmgate & Shahbagh">Farmgate &amp; Shahbagh</option>
-                    <option value="Dhanmondi 27 & Mirpur 10">Dhanmondi 27 &amp; Mirpur 10</option>
-                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                  />
                 </div>
-              )}
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
+                    Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                  />
+                </div>
+                {currentUser.role === 'TrafficOfficer' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0F172A] mb-1">
+                      Assigned Zone
+                    </label>
+                    <select
+                      value={assignedZone}
+                      onChange={(e) => setAssignedZone(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white"
+                    >
+                      <option value="Farmgate & Shahbagh">Farmgate &amp; Shahbagh</option>
+                      <option value="Dhanmondi 27 & Mirpur 10">Dhanmondi 27 &amp; Mirpur 10</option>
+                    </select>
+                  </div>
+                )}
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
-                <button
-                  type="button"
-                  onClick={() => setProfileOpen(false)}
-                  className="px-3.5 py-2 text-xs font-medium border border-[#E2E8F0] rounded-md hover:bg-[#F8F9FA] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold bg-[#111111] hover:bg-[#27272A] text-white rounded-md cursor-pointer"
-                >
-                  Save Profile
-                </button>
-              </div>
-            </form>
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
+                  <button
+                    type="button"
+                    onClick={() => setProfileOpen(false)}
+                    className="px-3.5 py-2 text-xs font-medium border border-[#E2E8F0] rounded-md hover:bg-[#F8F9FA] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-semibold bg-[#111111] hover:bg-[#27272A] text-white rounded-md cursor-pointer"
+                  >
+                    Save Profile
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleChangePassword} className="space-y-3.5">
+                {pwError && (
+                  <div className="p-2.5 rounded bg-[#DC2626]/10 border border-[#DC2626]/30 text-[#DC2626] text-xs">
+                    {pwError}
+                  </div>
+                )}
+                {pwSuccess && (
+                  <div className="p-2.5 rounded bg-[#15803D]/10 border border-[#15803D]/30 text-[#15803D] text-xs">
+                    Password updated successfully.
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
+                    Current Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={currentPw}
+                    onChange={(e) => setCurrentPw(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
+                    New Password (min 6 characters)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPw}
+                    onChange={(e) => setNewPw(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPw}
+                    onChange={(e) => setConfirmPw(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
+                  <button
+                    type="button"
+                    onClick={() => setProfileOpen(false)}
+                    className="px-3.5 py-2 text-xs font-medium border border-[#E2E8F0] rounded-md hover:bg-[#F8F9FA] cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-semibold bg-[#111111] hover:bg-[#27272A] text-white rounded-md cursor-pointer"
+                  >
+                    Update Password
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -151,27 +151,20 @@ export const LoginPage: React.FC = () => {
               </p>
 
               <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={() => quickLogin('admin@pothsheba.gov.bd', 'admin123')}
-                  className="w-full text-left p-3.5 rounded-md border border-[#E2E8F0] hover:border-[#0F172A] hover:bg-[#F8F9FA] transition-colors cursor-pointer"
-                >
+                <div className="p-3.5 rounded-md border border-[#E2E8F0] bg-[#F8F9FA]">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F172A]">
                       <ShieldCheck className="w-4 h-4 text-[#0F172A]" />
                       System Administrator
                     </span>
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#0F172A] text-white">
-                      adminLevel: 1
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#0F172A] text-white">
+                      MANUAL SIGN-IN ONLY
                     </span>
                   </div>
-                  <div className="text-xs text-slate-600 mt-1 font-mono">
-                    admin@pothsheba.gov.bd / admin123
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    Full access: ROI Config, Thresholds, User Management, Audit Logs
-                  </div>
-                </button>
+                  <p className="text-xs text-slate-600 mt-1.5">
+                    For security, Administrator accounts cannot use one-click access. Sign in with your Admin email and password on the left, and update your password anytime from Profile Settings.
+                  </p>
+                </div>
 
                 <button
                   type="button"

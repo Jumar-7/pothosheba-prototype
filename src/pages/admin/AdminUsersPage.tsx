@@ -4,7 +4,10 @@ import { usePothSheba } from '../../context/PothShebaContext';
 import type { UserRole } from '../../types/uml';
 
 export const AdminUsersPage: React.FC = () => {
-  const { snapshot, createUser, toggleUserStatus, currentUser } = usePothSheba();
+  const { snapshot, createUser, toggleUserStatus, adminResetPassword, currentUser } = usePothSheba();
+
+  const [resetTargetId, setResetTargetId] = useState<string | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -196,7 +199,17 @@ export const AdminUsersPage: React.FC = () => {
                         {u.account_status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetTargetId(u.user_id);
+                          setResetPasswordValue('');
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-medium border border-[#E2E8F0] rounded hover:bg-slate-100 cursor-pointer"
+                      >
+                        Reset Password
+                      </button>
                       {u.user_id !== currentUser?.user_id && (
                         <button
                           type="button"
@@ -254,6 +267,49 @@ export const AdminUsersPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {resetTargetId && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E2E8F0] rounded-lg max-w-sm w-full p-5 space-y-3 text-xs">
+            <div className="font-bold text-sm text-[#0F172A]">Reset Account Password</div>
+            <p className="text-slate-600">
+              Enter a new password (minimum 6 characters) for{' '}
+              <span className="font-mono font-semibold text-[#0F172A]">
+                {snapshot.users.find((u) => u.user_id === resetTargetId)?.email}
+              </span>
+              .
+            </p>
+            <input
+              type="password"
+              minLength={6}
+              value={resetPasswordValue}
+              onChange={(e) => setResetPasswordValue(e.target.value)}
+              placeholder="New password..."
+              className="w-full px-3 py-2 border border-[#E2E8F0] rounded"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setResetTargetId(null)}
+                className="px-3 py-1.5 border border-[#E2E8F0] rounded cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resetPasswordValue.trim().length < 6}
+                onClick={async () => {
+                  await adminResetPassword(resetTargetId, resetPasswordValue);
+                  setResetTargetId(null);
+                }}
+                className="px-3.5 py-1.5 bg-[#111111] hover:bg-[#27272A] disabled:opacity-40 text-white font-semibold rounded cursor-pointer"
+              >
+                Save Password
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -44,6 +44,11 @@ interface PothShebaContextValue {
   login: (email: string, password: string) => Promise<AuthResult>;
   logout: () => Promise<void>;
   updateProfile: (updates: { full_name?: string; email?: string; assigned_zone?: string }) => Promise<void>;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ success: boolean; error?: string }>;
+  adminResetPassword: (targetUserId: string, newPassword: string) => Promise<void>;
 
   // Officer & Shared Actions
   acknowledgeAlert: (alertId: string) => Promise<void>;
@@ -262,6 +267,31 @@ export const PothShebaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const updated = await provider.updateProfile(currentUser.user_id, updates);
       setCurrentUser(updated);
       pushToast('Profile updated successfully.', 'success');
+    },
+    [currentUser, provider, pushToast]
+  );
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      if (!currentUser) return { success: false, error: 'Not signed in.' };
+      const res = await provider.changePassword(
+        currentUser.user_id,
+        currentPassword,
+        newPassword
+      );
+      if (res.success) {
+        pushToast('Password changed successfully.', 'success');
+      }
+      return res;
+    },
+    [currentUser, provider, pushToast]
+  );
+
+  const adminResetPassword = useCallback(
+    async (targetUserId: string, newPassword: string) => {
+      if (!currentUser) return;
+      await provider.adminResetPassword(currentUser.user_id, targetUserId, newPassword);
+      pushToast('User password reset successfully.', 'success');
     },
     [currentUser, provider, pushToast]
   );
@@ -817,6 +847,8 @@ export const PothShebaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         login,
         logout,
         updateProfile,
+        changePassword,
+        adminResetPassword,
         acknowledgeAlert,
         resolveIncident,
         closeIncident,

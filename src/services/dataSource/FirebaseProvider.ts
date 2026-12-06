@@ -59,6 +59,22 @@ export class FirebaseProvider implements IDataProvider {
     this.notConfigured('updateProfile');
   }
 
+  async changePassword(
+    _userId: string,
+    _currentPassword: string,
+    _newPassword: string
+  ): Promise<{ success: boolean; error?: string }> {
+    return { success: false, error: 'Firebase live mode is not configured.' };
+  }
+
+  async adminResetPassword(
+    _actorId: string,
+    _targetUserId: string,
+    _newPassword: string
+  ): Promise<void> {
+    this.notConfigured('adminResetPassword');
+  }
+
   getSnapshot(): DataSnapshot {
     return {
       users: [],

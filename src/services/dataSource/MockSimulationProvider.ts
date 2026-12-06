@@ -26,12 +26,15 @@ function buildInitialSnapshot(): DataSnapshot {
   const now = Date.now();
   const isoAgo = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
 
+  const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || 'admin@pothsheba.gov.bd';
+  const adminPassword = import.meta.env.VITE_ADMIN_PASSWORD || 'admin123';
+
   const users: DbUser[] = [
     {
       user_id: 'usr_admin_01',
       full_name: 'Tariqul Islam (Chief Admin)',
-      email: 'admin@pothsheba.gov.bd',
-      password_hash: 'admin123',
+      email: adminEmail,
+      password_hash: adminPassword,
       role: 'Administrator',
       account_status: 'ACTIVE',
       created_at: isoAgo(1440 * 30),
@@ -511,6 +514,60 @@ export class MockSimulationProvider implements IDataProvider {
     });
     this.emit();
     return { ...updated };
+  }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const idx = this.state.users.findIndex((u) => u.user_id === userId);
+    if (idx === -1) return { success: false, error: 'User account not found.' };
+
+    if (this.state.users[idx].password_hash !== currentPassword) {
+      return { success: false, error: 'Current password is incorrect.' };
+    }
+    if (newPassword.trim().length < 6) {
+      return { success: false, error: 'New password must be at least 6 characters.' };
+    }
+
+    this.state.users[idx] = {
+      ...this.state.users[idx],
+      password_hash: newPassword.trim(),
+    };
+    await this.addAuditLog({
+      user_id: userId,
+      user_role: this.state.users[idx].role,
+      action: 'PASSWORD_CHANGED',
+      target_entity: `User:${userId}`,
+      details: `${this.state.users[idx].email} changed their password.`,
+    });
+    this.emit();
+    return { success: true };
+  }
+
+  async adminResetPassword(
+    actorId: string,
+    targetUserId: string,
+    newPassword: string
+  ): Promise<void> {
+    if (newPassword.trim().length < 6) {
+      throw new Error('New password must be at least 6 characters.');
+    }
+    const idx = this.state.users.findIndex((u) => u.user_id === targetUserId);
+    if (idx === -1) throw new Error('Target user not found');
+    this.state.users[idx] = {
+      ...this.state.users[idx],
+      password_hash: newPassword.trim(),
+    };
+    await this.addAuditLog({
+      user_id: actorId,
+      user_role: 'Administrator',
+      action: 'PASSWORD_RESET_BY_ADMIN',
+      target_entity: `User:${targetUserId}`,
+      details: `Administrator reset password for ${this.state.users[idx].email}.`,
+    });
+    this.emit();
   }
 
   async createUser(

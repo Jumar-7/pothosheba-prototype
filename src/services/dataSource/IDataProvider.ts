@@ -51,6 +51,16 @@ export interface IDataProvider {
     userId: string,
     updates: { full_name?: string; email?: string; assigned_zone?: string }
   ): Promise<DbUser>;
+  changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; error?: string }>;
+  adminResetPassword(
+    actorId: string,
+    targetUserId: string,
+    newPassword: string
+  ): Promise<void>;
 
   // Snapshot & Real-time Subscriptions
   getSnapshot(): DataSnapshot;
