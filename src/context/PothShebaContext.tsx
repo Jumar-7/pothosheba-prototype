@@ -54,7 +54,13 @@ interface PothShebaContextValue {
   acknowledgeAlert: (alertId: string) => Promise<void>;
   resolveIncident: (incidentId: string) => Promise<void>;
   closeIncident: (incidentId: string) => Promise<void>;
-  manualOverrideSignal: (cameraId: string, laneLabel: string, targetState: SignalState, reason: string) => Promise<void>;
+  manualOverrideSignal: (
+    cameraId: string,
+    laneLabel: string,
+    targetState: SignalState,
+    durationSeconds: number,
+    reason: string
+  ) => Promise<void>;
 
   // Admin Actions (UC-05)
   createUser: (payload: {
@@ -342,15 +348,22 @@ export const PothShebaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const manualOverrideSignal = useCallback(
-    async (cameraId: string, laneLabel: string, targetState: SignalState, reason: string) => {
+    async (
+      cameraId: string,
+      laneLabel: string,
+      targetState: SignalState,
+      durationSeconds: number,
+      reason: string
+    ) => {
       if (!currentUser) return;
       const cam = snapshot.cameras.find((c) => c.camera_id === cameraId);
-      sitlEngine.manualOverrideLane(cameraId, laneLabel, targetState);
+      const safeDuration = Math.max(5, Math.min(300, Math.round(durationSeconds || 30)));
+      sitlEngine.manualOverrideLane(cameraId, laneLabel, targetState, safeDuration);
       await provider.addSignalLog({
         camera_id: cameraId,
         lane: laneLabel,
         signal_state: targetState,
-        green_duration_seconds: 30,
+        green_duration_seconds: safeDuration,
         traffic_density: 'MEDIUM',
         vehicle_count: 10,
         emergency_override: false,
@@ -363,11 +376,22 @@ export const PothShebaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         user_role: currentUser.role,
         action: 'MANUAL_SIGNAL_OVERRIDE',
         target_entity: `Junction_Camera:${cameraId}`,
-        details: `Overrode ${cam?.junction_name || cameraId} (${laneLabel}) to ${targetState}. Reason: ${reason}`,
+        details: `Overrode ${cam?.junction_name || cameraId} (${laneLabel}) to ${targetState} for ${safeDuration}s. Reason: ${reason}`,
       });
-      pushToast(`Signal overridden to ${targetState} on ${cam?.junction_name || cameraId}.`, 'warning');
+      pushAiLog({
+        cameraId,
+        junctionName: cam?.junction_name || cameraId,
+        stage: 'SIGNAL_TIMING',
+        summary: `Manual override applied on ${laneLabel}: ${targetState} for ${safeDuration}s (${reason}).`,
+        decisionSource: 'BUILT_IN_ENGINE',
+        status: 'ACTION_TAKEN',
+      });
+      pushToast(
+        `Signal set to ${targetState} for ${safeDuration}s on ${cam?.junction_name || cameraId}.`,
+        'warning'
+      );
     },
-    [currentUser, provider, snapshot.cameras, pushToast]
+    [currentUser, provider, pushAiLog, snapshot.cameras, pushToast]
   );
 
   const createUser = useCallback(

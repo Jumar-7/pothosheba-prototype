@@ -229,7 +229,18 @@ export class SitlEngine {
     // Step signal phase timers
     state.lanes = state.lanes.map((lane) => {
       if (lane.mode === 'MANUAL_OVERRIDE') {
-        const rem = Math.max(0, lane.remainingSeconds - dtSeconds);
+        const rem = lane.remainingSeconds - dtSeconds;
+        if (rem <= 0) {
+          const calc = this.calculateGreenTime(lane.vehicleCount, thresholds);
+          return {
+            ...lane,
+            signalState: lane.signalState === 'RED' ? 'GREEN' : 'RED',
+            mode: calc.mode,
+            greenDurationSeconds: calc.duration,
+            density: calc.density,
+            remainingSeconds: calc.duration,
+          };
+        }
         return { ...lane, remainingSeconds: Math.round(rem) };
       }
 
@@ -378,17 +389,21 @@ export class SitlEngine {
   manualOverrideLane(
     cameraId: string,
     laneLabel: string,
-    targetState: SignalState
+    targetState: SignalState,
+    durationSeconds = 30
   ): LaneTelemetry[] {
     const state = this.framesByCamera.get(cameraId);
     if (!state) return [];
+    const safeDuration = Math.max(5, Math.min(300, Math.round(durationSeconds)));
     state.lanes = state.lanes.map((l) =>
       l.label === laneLabel
         ? {
             ...l,
             signalState: targetState,
             mode: 'MANUAL_OVERRIDE',
-            remainingSeconds: 30,
+            remainingSeconds: safeDuration,
+            greenDurationSeconds:
+              targetState === 'GREEN' ? safeDuration : l.greenDurationSeconds,
           }
         : l
     );

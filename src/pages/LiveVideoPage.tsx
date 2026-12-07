@@ -37,11 +37,13 @@ export const LiveVideoPage: React.FC = () => {
   const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
   const [localVideoName, setLocalVideoName] = useState<string | null>(null);
   const [webcamActive, setWebcamActive] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(true);
   const [addCamOpen, setAddCamOpen] = useState(false);
 
   // Manual override form state
   const [overrideLane, setOverrideLane] = useState('Northbound Lane A');
-  const [overrideState, setOverrideState] = useState<SignalState>('GREEN');
+  const [overrideState, setOverrideState] = useState<SignalState>('RED');
+  const [overrideDuration, setOverrideDuration] = useState<number>(45);
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideError, setOverrideError] = useState<string | null>(null);
 
@@ -62,9 +64,29 @@ export const LiveVideoPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (localVideoUrl) URL.revokeObjectURL(localVideoUrl);
+    if (videoRef.current?.srcObject) {
+      const stream = videoRef.current.srcObject as MediaStream;
+      stream.getTracks().forEach((t) => t.stop());
+      videoRef.current.srcObject = null;
+    }
     const url = URL.createObjectURL(file);
+    setWebcamActive(false);
     setLocalVideoUrl(url);
     setLocalVideoName(file.name);
+    setVideoPlaying(true);
+    e.target.value = '';
+  };
+
+  const toggleVideoPlay = () => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      void vid.play();
+      setVideoPlaying(true);
+    } else {
+      vid.pause();
+      setVideoPlaying(false);
+    }
   };
 
   const clearLocalVideo = () => {
@@ -96,20 +118,51 @@ export const LiveVideoPage: React.FC = () => {
     }
   };
 
-  // Render HTML5 <canvas> SITL annotated video stream (FR-001..FR-004, FR-019)
+  const latestRef = useRef({
+    selectedCam,
+    frameState,
+    activeZones,
+    nightMode,
+    localVideoUrl,
+    webcamActive,
+  });
+  latestRef.current = {
+    selectedCam,
+    frameState,
+    activeZones,
+    nightMode,
+    localVideoUrl,
+    webcamActive,
+  };
+
+  // Continuous HTML5 <canvas> render loop (never restarts on 1s telemetry ticks)
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !selectedCam) return;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     let animId = 0;
 
     const render = () => {
+      const {
+        selectedCam: curCam,
+        frameState: curFrame,
+        activeZones: curZones,
+        nightMode: curNight,
+        localVideoUrl: curVideoUrl,
+        webcamActive: curWebcam,
+      } = latestRef.current;
+
+      if (!curCam) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
+
       const W = canvas.width;
       const H = canvas.height;
 
-      if (selectedCam.camera_status !== 'ONLINE') {
+      if (curCam.camera_status !== 'ONLINE') {
         ctx.fillStyle = '#0F172A';
         ctx.fillRect(0, 0, W, H);
         ctx.fillStyle = '#DC2626';
@@ -119,33 +172,34 @@ export const LiveVideoPage: React.FC = () => {
         ctx.fillStyle = '#94A3B8';
         ctx.font = '12px monospace';
         ctx.fillText(
-          `Camera ${selectedCam.junction_name} isolated — other junctions unaffected`,
+          `Camera ${curCam.junction_name} isolated — other junctions unaffected`,
           W / 2,
           H / 2 + 18
         );
         ctx.textAlign = 'left';
+        animId = requestAnimationFrame(render);
         return;
       }
 
       // Draw local uploaded video or webcam frame if active, else draw synthetic CCTV road scene
-      if ((localVideoUrl || webcamActive) && videoRef.current && videoRef.current.readyState >= 2) {
+      if ((curVideoUrl || curWebcam) && videoRef.current && videoRef.current.readyState >= 2) {
         ctx.drawImage(videoRef.current, 0, 0, W, H);
-        if (nightMode) {
+        if (curNight) {
           ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
           ctx.fillRect(0, 0, W, H);
         }
       } else {
         // Road background
-        ctx.fillStyle = nightMode ? '#090D16' : '#1E293B';
+        ctx.fillStyle = curNight ? '#090D16' : '#1E293B';
         ctx.fillRect(0, 0, W, H);
 
         // Sidewalks
-        ctx.fillStyle = nightMode ? '#111827' : '#334155';
+        ctx.fillStyle = curNight ? '#111827' : '#334155';
         ctx.fillRect(0, 0, 160, H);
         ctx.fillRect(W - 160, 0, 160, H);
 
         // Asphalt lanes
-        ctx.fillStyle = nightMode ? '#161E2E' : '#475569';
+        ctx.fillStyle = curNight ? '#161E2E' : '#475569';
         ctx.fillRect(160, 0, W - 320, H);
 
         // Center divider
@@ -168,7 +222,7 @@ export const LiveVideoPage: React.FC = () => {
       }
 
       // Draw Restricted Zones (ROI polygons)
-      for (const zone of activeZones) {
+      for (const zone of curZones) {
         if (zone.polygon_coordinates.length < 3) continue;
         ctx.save();
         ctx.beginPath();
@@ -195,10 +249,10 @@ export const LiveVideoPage: React.FC = () => {
       }
 
       // Draw YOLOv8 Bounding Boxes + DeepSORT Tracking IDs
-      const tracks = frameState?.tracks || [];
+      const tracks = curFrame?.tracks || [];
       for (const track of tracks) {
         const { bbox, label, confidence } = track.object;
-        let color = '#15803D'; // Normal vehicle
+        let color = '#15803D';
         if (label === 'Ambulance' || label === 'Fire Truck') color = '#1D4ED8';
         else if (label === 'Accident') color = '#DC2626';
         else if (label === 'Pothole' || track.inRestrictedZoneId) color = '#D97706';
@@ -207,8 +261,7 @@ export const LiveVideoPage: React.FC = () => {
         ctx.lineWidth = 2.5;
         ctx.strokeRect(bbox.x, bbox.y, bbox.w, bbox.h);
 
-        // Vehicle body hint in synthetic mode
-        if (!localVideoUrl && !webcamActive) {
+        if (!curVideoUrl && !curWebcam) {
           ctx.fillStyle = `${color}33`;
           ctx.fillRect(bbox.x + 2, bbox.y + 2, bbox.w - 4, bbox.h - 4);
         }
@@ -228,27 +281,25 @@ export const LiveVideoPage: React.FC = () => {
       ctx.fillStyle = '#F8FAFC';
       ctx.font = 'bold 11px monospace';
       ctx.fillText(
-        `${selectedCam.junction_name.toUpperCase()} | ${frameState?.fps ?? 22} FPS | LATENCY ${frameState?.latencyMs ?? 410}ms`,
+        `${curCam.junction_name.toUpperCase()} | ${curFrame?.fps ?? 22} FPS | LATENCY ${curFrame?.latencyMs ?? 410}ms`,
         12,
         18
       );
-      if (nightMode) {
+      if (curNight) {
         ctx.fillStyle = '#1D4ED8';
         ctx.fillRect(W - 210, 4, 198, 20);
         ctx.fillStyle = '#FFFFFF';
         ctx.fillText('LOW-LIGHT ENHANCE: ON', W - 202, 18);
       }
 
-      if (localVideoUrl || webcamActive) {
-        animId = requestAnimationFrame(render);
-      }
+      animId = requestAnimationFrame(render);
     };
 
-    render();
+    animId = requestAnimationFrame(render);
     return () => {
       if (animId) cancelAnimationFrame(animId);
     };
-  }, [selectedCam, frameState, activeZones, nightMode, localVideoUrl, webcamActive]);
+  }, []);
 
   const handleOverrideSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,6 +313,7 @@ export const LiveVideoPage: React.FC = () => {
       selectedCam.camera_id,
       overrideLane,
       overrideState,
+      overrideDuration,
       overrideReason.trim()
     );
     setOverrideReason('');
@@ -348,6 +400,15 @@ export const LiveVideoPage: React.FC = () => {
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                {localVideoUrl && (
+                  <button
+                    type="button"
+                    onClick={toggleVideoPlay}
+                    className="text-[11px] px-2 py-0.5 rounded border border-[#E2E8F0] hover:bg-[#F8F9FA] cursor-pointer"
+                  >
+                    {videoPlaying ? 'Pause Video' : 'Play Video'}
+                  </button>
+                )}
                 {(localVideoUrl || webcamActive) && (
                   <button
                     type="button"
@@ -378,7 +439,20 @@ export const LiveVideoPage: React.FC = () => {
                 loop
                 muted
                 playsInline
-                className="hidden"
+                onLoadedData={() => {
+                  if (videoRef.current) {
+                    void videoRef.current.play();
+                  }
+                }}
+                style={{
+                  position: 'fixed',
+                  width: 2,
+                  height: 2,
+                  opacity: 0.01,
+                  pointerEvents: 'none',
+                  top: 0,
+                  left: 0,
+                }}
               />
             )}
 
@@ -555,7 +629,7 @@ export const LiveVideoPage: React.FC = () => {
                     {overrideError}
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       Lane
@@ -578,10 +652,23 @@ export const LiveVideoPage: React.FC = () => {
                       onChange={(e) => setOverrideState(e.target.value as SignalState)}
                       className="w-full px-2 py-1.5 border border-[#E2E8F0] rounded bg-white"
                     >
-                      <option value="GREEN">GREEN</option>
-                      <option value="YELLOW">YELLOW</option>
                       <option value="RED">RED</option>
+                      <option value="YELLOW">YELLOW</option>
+                      <option value="GREEN">GREEN</option>
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Duration (sec)
+                    </label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      value={overrideDuration}
+                      onChange={(e) => setOverrideDuration(Number(e.target.value))}
+                      className="w-full px-2 py-1.5 border border-[#E2E8F0] rounded bg-white font-mono"
+                    />
                   </div>
                 </div>
 
