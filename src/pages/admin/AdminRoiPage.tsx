@@ -21,6 +21,7 @@ export const AdminRoiPage: React.FC = () => {
   // New camera form
   const [newJunction, setNewJunction] = useState('');
   const [newZoneGroup, setNewZoneGroup] = useState('Farmgate & Shahbagh');
+  const [newStreamUrl, setNewStreamUrl] = useState('');
   const [newLat, setNewLat] = useState('23.7600');
   const [newLng, setNewLng] = useState('90.3900');
 
@@ -131,15 +132,18 @@ export const AdminRoiPage: React.FC = () => {
         lng: Number(newLng) || 90.39,
         label: newJunction.trim(),
       },
-      zone_group: newZoneGroup,
+      zone_group: newZoneGroup.trim() || 'Custom Area',
       map_position: {
         x: Math.round(20 + Math.random() * 60),
         y: Math.round(20 + Math.random() * 60),
       },
-      video_source_url: `rtsp://cctv.local/${newJunction.trim().toLowerCase().replace(/\s+/g, '-')}`,
+      video_source_url:
+        newStreamUrl.trim() ||
+        `rtsp://cctv.local/${newJunction.trim().toLowerCase().replace(/\s+/g, '-')}`,
       camera_status: 'ONLINE',
     });
     setNewJunction('');
+    setNewStreamUrl('');
   };
 
   return (
@@ -280,6 +284,14 @@ export const AdminRoiPage: React.FC = () => {
                 onChange={(e) => setNewZoneGroup(e.target.value)}
                 placeholder="Area / Zone Name (e.g., Gulshan & Banani)"
                 className="w-full px-3 py-2 border border-[#E2E8F0] rounded"
+              />
+              <input
+                type="text"
+                required
+                value={newStreamUrl}
+                onChange={(e) => setNewStreamUrl(e.target.value)}
+                placeholder="Camera Stream Link (e.g., rtsp://192.168.1.50:554/stream1)"
+                className="w-full px-3 py-2 border border-[#E2E8F0] rounded font-mono text-[11px]"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
