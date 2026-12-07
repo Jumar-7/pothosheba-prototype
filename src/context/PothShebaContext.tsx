@@ -36,6 +36,7 @@ interface PothShebaContextValue {
   lastDecision: CriticalDecisionResponse | null;
   lastToast: { id: string; text: string; tone: 'info' | 'warning' | 'danger' | 'success' } | null;
   clearToast: () => void;
+  pushAiLog: (entry: Omit<AiAnalysisLogEntry, 'id' | 'timestamp'>) => void;
 
   // External AI Decision API (Future Enterprise Integration)
   updateExternalAiConfig: (next: ExternalAiApiConfig) => void;
@@ -983,6 +984,7 @@ export const PothShebaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         lastDecision,
         lastToast,
         clearToast,
+        pushAiLog,
         updateExternalAiConfig,
         runCriticalAiDecision,
         yoloWsUrl,

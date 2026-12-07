@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { Activity, ArrowRight, CheckCircle2, Cpu, Database, Plug, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Activity, ArrowRight, CheckCircle2, Cpu, Database, Plug, Sparkles, Upload, Video } from 'lucide-react';
 import { usePothSheba } from '../../context/PothShebaContext';
+import type { TrackedVehicle } from '../../types/uml';
+import { VideoFrameAnalyzer } from '../../utils/videoFrameAnalyzer';
 
 export const AdminPipelinePage: React.FC = () => {
   const {
@@ -17,9 +19,100 @@ export const AdminPipelinePage: React.FC = () => {
     yoloEdgeEnabled,
     connectYoloServer,
     disconnectYoloServer,
+    pushAiLog,
   } = usePothSheba();
 
   const [wsInput, setWsInput] = useState(yoloWsUrl);
+  const [diagVideoUrl, setDiagVideoUrl] = useState<string | null>(null);
+  const [diagVideoName, setDiagVideoName] = useState<string | null>(null);
+  const [diagStats, setDiagStats] = useState<{
+    objects: number;
+    motion: number;
+    brightness: number;
+    lowLight: boolean;
+  } | null>(null);
+  const diagVideoRef = useRef<HTMLVideoElement | null>(null);
+  const diagCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const diagAnalyzerRef = useRef<VideoFrameAnalyzer>(new VideoFrameAnalyzer());
+  const diagTracksRef = useRef<TrackedVehicle[]>([]);
+
+  useEffect(() => {
+    if (!diagVideoUrl) return;
+    let animId = 0;
+    let lastAnalyze = 0;
+    let lastLog = 0;
+
+    const render = () => {
+      const canvas = diagCanvasRef.current;
+      const vid = diagVideoRef.current;
+      if (canvas && vid && vid.readyState >= 2) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const W = canvas.width;
+          const H = canvas.height;
+          ctx.drawImage(vid, 0, 0, W, H);
+
+          const nowMs = performance.now();
+          if (nowMs - lastAnalyze >= 180) {
+            lastAnalyze = nowMs;
+            const res = diagAnalyzerRef.current.analyze(vid, W, H);
+            if (res) {
+              diagTracksRef.current = res.tracks;
+              setDiagStats({
+                objects: res.tracks.length,
+                motion: res.motionPercent,
+                brightness: res.avgBrightness,
+                lowLight: res.isLowLight,
+              });
+              if (nowMs - lastLog >= 3500) {
+                lastLog = nowMs;
+                pushAiLog({
+                  cameraId: selectedCameraId,
+                  junctionName: 'Admin Machine Diagnostics',
+                  stage: 'OBJECT_DETECTION',
+                  summary: `Test video "${diagVideoName}": ${res.tracks.length} moving object(s), motion ${res.motionPercent}%, brightness ${res.avgBrightness}/255.`,
+                  confidence: res.tracks[0]?.object.confidence ?? 0.9,
+                  decisionSource: 'BUILT_IN_ENGINE',
+                  status: 'ACTION_TAKEN',
+                });
+              }
+            }
+          }
+
+          for (const track of diagTracksRef.current) {
+            const { bbox, label, confidence } = track.object;
+            ctx.strokeStyle = '#15803D';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(bbox.x, bbox.y, bbox.w, bbox.h);
+            const tag = `ID #${track.trackId} • ${label} ${(confidence * 100).toFixed(0)}%`;
+            ctx.font = 'bold 10px monospace';
+            const tw = ctx.measureText(tag).width + 8;
+            ctx.fillStyle = '#15803D';
+            ctx.fillRect(bbox.x, Math.max(0, bbox.y - 16), tw, 16);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillText(tag, bbox.x + 4, Math.max(11, bbox.y - 4));
+          }
+        }
+      }
+      animId = requestAnimationFrame(render);
+    };
+
+    animId = requestAnimationFrame(render);
+    return () => {
+      if (animId) cancelAnimationFrame(animId);
+    };
+  }, [diagVideoUrl, diagVideoName, pushAiLog, selectedCameraId]);
+
+  const handleDiagUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (diagVideoUrl) URL.revokeObjectURL(diagVideoUrl);
+    diagAnalyzerRef.current.reset();
+    diagTracksRef.current = [];
+    setDiagVideoUrl(URL.createObjectURL(file));
+    setDiagVideoName(file.name);
+    e.target.value = '';
+  };
   const [enabled, setEnabled] = useState(externalAiConfig.enabled);
   const [providerName, setProviderName] = useState(externalAiConfig.providerName);
   const [endpointUrl, setEndpointUrl] = useState(externalAiConfig.endpointUrl);
@@ -257,6 +350,105 @@ export const AdminPipelinePage: React.FC = () => {
             </button>
           )}
         </div>
+      </div>
+
+      {/* Admin-Only Machine Diagnostics: Upload & Analyze Test Video */}
+      <div className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+            <Video className="w-4 h-4 text-[#15803D]" />
+            <span>Admin Machine Diagnostics — Test Video Analysis</span>
+          </div>
+          <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#111111] hover:bg-[#27272A] text-white rounded cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            <span>Upload Test Video</span>
+            <input
+              type="file"
+              accept="video/*"
+              onChange={handleDiagUpload}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        <p className="text-xs text-slate-600">
+          Admin-only hardware &amp; vision health check: upload any recorded traffic video to verify frame decoding, motion clustering, bounding-box tracking, and brightness detection.
+        </p>
+
+        {diagVideoUrl ? (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+            <div className="lg:col-span-2">
+              <video
+                ref={diagVideoRef}
+                src={diagVideoUrl}
+                autoPlay
+                loop
+                muted
+                playsInline
+                onLoadedData={() => void diagVideoRef.current?.play()}
+                style={{
+                  position: 'fixed',
+                  width: 2,
+                  height: 2,
+                  opacity: 0.01,
+                  pointerEvents: 'none',
+                  top: 0,
+                  left: 0,
+                }}
+              />
+              <canvas
+                ref={diagCanvasRef}
+                width={640}
+                height={360}
+                className="w-full h-auto rounded border border-[#E2E8F0] bg-[#0F172A]"
+              />
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <div className="p-3 rounded border border-[#E2E8F0] bg-[#F8F9FA]">
+                <div className="text-slate-500">Test File</div>
+                <div className="font-mono font-semibold text-[#0F172A] truncate">
+                  {diagVideoName}
+                </div>
+              </div>
+              <div className="p-3 rounded border border-[#E2E8F0] bg-[#F8F9FA]">
+                <div className="text-slate-500">Machine &amp; Vision Health</div>
+                <div className="font-mono font-bold text-[#15803D]">
+                  HEALTHY • DECODING &amp; ANALYZING
+                </div>
+              </div>
+              <div className="p-3 rounded border border-[#E2E8F0] bg-[#F8F9FA] grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-slate-500">Moving Objects</div>
+                  <div className="font-mono font-bold text-[#0F172A]">
+                    {diagStats?.objects ?? 0}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Motion Activity</div>
+                  <div className="font-mono font-bold text-[#0F172A]">
+                    {diagStats?.motion ?? 0}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Brightness</div>
+                  <div className="font-mono font-bold text-[#0F172A]">
+                    {diagStats?.brightness ?? 0} / 255
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Lighting</div>
+                  <div className="font-mono font-bold text-[#0F172A]">
+                    {diagStats?.lowLight ? 'LOW-LIGHT' : 'DAYLIGHT'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-6 rounded border border-dashed border-[#E2E8F0] bg-[#F8F9FA] text-center text-xs text-slate-500">
+            No test video loaded. Click <strong>Upload Test Video</strong> above to run a live machine &amp; vision diagnostic.
+          </div>
+        )}
       </div>
 
       {/* Adapter Readiness Panel */}

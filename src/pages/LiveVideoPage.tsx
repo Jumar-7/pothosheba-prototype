@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { AddCustomCameraModal } from '../components/cameras/AddCustomCameraModal';
 import { usePothSheba } from '../context/PothShebaContext';
-import type { SignalState } from '../types/uml';
+import type { SignalState, TrackedVehicle } from '../types/uml';
+import { VideoFrameAnalyzer } from '../utils/videoFrameAnalyzer';
 
 export const LiveVideoPage: React.FC = () => {
   const {
@@ -30,10 +31,15 @@ export const LiveVideoPage: React.FC = () => {
     triggerCameraFailure,
     aiAnalysisLogs,
     runCriticalAiDecision,
+    pushAiLog,
   } = usePothSheba();
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const analyzerRef = useRef<VideoFrameAnalyzer>(new VideoFrameAnalyzer());
+  const analyzedTracksRef = useRef<TrackedVehicle[]>([]);
+  const lastAnalyzeTimeRef = useRef<number>(0);
+  const lastVideoLogTimeRef = useRef<number>(0);
   const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
   const [localVideoName, setLocalVideoName] = useState<string | null>(null);
   const [webcamActive, setWebcamActive] = useState(false);
@@ -70,6 +76,10 @@ export const LiveVideoPage: React.FC = () => {
       videoRef.current.srcObject = null;
     }
     const url = URL.createObjectURL(file);
+    analyzerRef.current.reset();
+    analyzedTracksRef.current = [];
+    analyzerRef.current.reset();
+    analyzedTracksRef.current = [];
     setWebcamActive(false);
     setLocalVideoUrl(url);
     setLocalVideoName(file.name);
@@ -96,6 +106,8 @@ export const LiveVideoPage: React.FC = () => {
       stream.getTracks().forEach((t) => t.stop());
       videoRef.current.srcObject = null;
     }
+    analyzerRef.current.reset();
+    analyzedTracksRef.current = [];
     setWebcamActive(false);
     setLocalVideoUrl(null);
     setLocalVideoName(null);
@@ -182,11 +194,34 @@ export const LiveVideoPage: React.FC = () => {
       }
 
       // Draw local uploaded video or webcam frame if active, else draw synthetic CCTV road scene
+      let usingRealVideo = false;
       if ((curVideoUrl || curWebcam) && videoRef.current && videoRef.current.readyState >= 2) {
+        usingRealVideo = true;
         ctx.drawImage(videoRef.current, 0, 0, W, H);
         if (curNight) {
           ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
           ctx.fillRect(0, 0, W, H);
+        }
+
+        const nowMs = performance.now();
+        if (nowMs - lastAnalyzeTimeRef.current >= 180) {
+          lastAnalyzeTimeRef.current = nowMs;
+          const res = analyzerRef.current.analyze(videoRef.current, W, H);
+          if (res) {
+            analyzedTracksRef.current = res.tracks;
+            if (nowMs - lastVideoLogTimeRef.current >= 3500) {
+              lastVideoLogTimeRef.current = nowMs;
+              pushAiLog({
+                cameraId: curCam.camera_id,
+                junctionName: curCam.junction_name,
+                stage: 'OBJECT_DETECTION',
+                summary: `Video Diagnostics: ${res.tracks.length} moving object(s) detected | Motion ${res.motionPercent}% | Scene Brightness ${res.avgBrightness}/255${res.isLowLight ? ' (Low-Light)' : ''}.`,
+                confidence: res.tracks[0]?.object.confidence ?? 0.9,
+                decisionSource: 'BUILT_IN_ENGINE',
+                status: 'ACTION_TAKEN',
+              });
+            }
+          }
         }
       } else {
         // Road background
@@ -249,7 +284,9 @@ export const LiveVideoPage: React.FC = () => {
       }
 
       // Draw YOLOv8 Bounding Boxes + DeepSORT Tracking IDs
-      const tracks = curFrame?.tracks || [];
+      const tracks = usingRealVideo
+        ? analyzedTracksRef.current
+        : curFrame?.tracks || [];
       for (const track of tracks) {
         const { bbox, label, confidence } = track.object;
         let color = '#15803D';
@@ -364,25 +401,29 @@ export const LiveVideoPage: React.FC = () => {
             <span>{nightMode ? 'Night Mode' : 'Day Mode'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={startWebcam}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] rounded-md bg-white hover:bg-[#F8F9FA] cursor-pointer"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>Use Webcam</span>
-          </button>
+          {currentUser?.role === 'Administrator' && (
+            <>
+              <button
+                type="button"
+                onClick={startWebcam}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] rounded-md bg-white hover:bg-[#F8F9FA] cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Use Webcam</span>
+              </button>
 
-          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#111111] hover:bg-[#27272A] text-white rounded-md cursor-pointer">
-            <Upload className="w-3.5 h-3.5" />
-            <span>Upload Video</span>
-            <input
-              type="file"
-              accept="video/*"
-              onChange={handleVideoFileChange}
-              className="hidden"
-            />
-          </label>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#111111] hover:bg-[#27272A] text-white rounded-md cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload Video</span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  onChange={handleVideoFileChange}
+                  className="hidden"
+                />
+              </label>
+            </>
+          )}
         </div>
       </div>
 
