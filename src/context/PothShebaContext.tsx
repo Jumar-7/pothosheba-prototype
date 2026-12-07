@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { AuthResult, DataSnapshot, ThresholdValidationResult } from '../services/dataSource/IDataProvider';
+import { iotStreamAdapter } from '../services/dataSource/IoTStreamAdapter';
 import { getDataProvider } from '../services/dataSource/providerFactory';
 import { sitlEngine } from '../services/sitl/SitlEngine';
 import type {
@@ -39,6 +40,13 @@ interface PothShebaContextValue {
   // External AI Decision API (Future Enterprise Integration)
   updateExternalAiConfig: (next: ExternalAiApiConfig) => void;
   runCriticalAiDecision: (cameraId?: string) => Promise<CriticalDecisionResponse>;
+
+  // Live Python YOLOv8 + DeepSORT Edge Server
+  yoloWsUrl: string;
+  yoloWsStatus: 'DISCONNECTED' | 'CONNECTED' | 'ERROR';
+  yoloEdgeEnabled: boolean;
+  connectYoloServer: (wsUrl: string) => void;
+  disconnectYoloServer: () => void;
 
   // Auth & Profile (UC-01, FR-014)
   login: (email: string, password: string) => Promise<AuthResult>;
@@ -142,6 +150,15 @@ export const PothShebaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
   const [externalAiConfig, setExternalAiConfig] = useState<ExternalAiApiConfig>(() =>
     loadExternalAiConfig()
+  );
+  const [yoloWsUrl, setYoloWsUrl] = useState<string>(
+    () => localStorage.getItem('pothsheba_yolo_ws_url') || import.meta.env.VITE_YOLO_WS_URL || 'ws://localhost:8765'
+  );
+  const [yoloEdgeEnabled, setYoloEdgeEnabled] = useState<boolean>(
+    () => localStorage.getItem('pothsheba_yolo_ws_enabled') === 'true'
+  );
+  const [yoloWsStatus, setYoloWsStatus] = useState<'DISCONNECTED' | 'CONNECTED' | 'ERROR'>(
+    'DISCONNECTED'
   );
   const [lastDecision, setLastDecision] = useState<CriticalDecisionResponse | null>(null);
   const [aiAnalysisLogs, setAiAnalysisLogs] = useState<AiAnalysisLogEntry[]>(() => [
@@ -248,6 +265,106 @@ export const PothShebaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }, 1000);
     return () => window.clearInterval(timer);
   }, [snapshot.cameras, snapshot.restrictedZones, snapshot.thresholds, nightMode, selectedCameraId, pushAiLog]);
+
+  // Live Python YOLOv8 + DeepSORT WebSocket Edge Stream
+  useEffect(() => {
+    if (!yoloEdgeEnabled || !yoloWsUrl.trim()) {
+      setYoloWsStatus('DISCONNECTED');
+      return;
+    }
+
+    const disconnect = iotStreamAdapter.connectYoloEdgeStream(
+      yoloWsUrl.trim(),
+      (payload) => {
+        setLiveFrames((prev) => {
+          const existing = prev[payload.camera_id];
+          const tracks =
+            payload.tracks && payload.tracks.length > 0
+              ? payload.tracks
+              : payload.detections.map((det, idx) => ({
+                  trackId: Number(det.objectId.replace(/\D/g, '')) || idx + 1,
+                  vx: 0,
+                  vy: 0,
+                  stationarySeconds: 0,
+                  object: det,
+                }));
+
+          const laneACount = tracks.filter((t) => t.object.lane !== 'Southbound Lane B').length;
+          const laneBCount = tracks.filter((t) => t.object.lane === 'Southbound Lane B').length;
+          const calcA = sitlEngine.calculateGreenTime(laneACount, snapshot.thresholds);
+          const calcB = sitlEngine.calculateGreenTime(laneBCount, snapshot.thresholds);
+
+          const nextFrame: CameraLiveFrameState = {
+            cameraId: payload.camera_id,
+            fps: payload.fps || 20,
+            latencyMs: payload.latency_ms || 120,
+            nightMode: payload.night_mode ?? nightMode,
+            lowLightEnhancement: payload.low_light_enhanced ?? nightMode,
+            preprocessing: { resize: '640x640', normalize: '0..1 RGB' },
+            detections: payload.detections,
+            tracks,
+            lanes: existing?.lanes?.length
+              ? existing.lanes.map((lane, i) => ({
+                  ...lane,
+                  vehicleCount: i === 0 ? laneACount : laneBCount,
+                  density: i === 0 ? calcA.density : calcB.density,
+                  greenDurationSeconds: i === 0 ? calcA.duration : calcB.duration,
+                }))
+              : [
+                  {
+                    laneId: 'lane_a',
+                    label: 'Northbound Lane A',
+                    vehicleCount: laneACount,
+                    density: calcA.density,
+                    signalState: 'GREEN',
+                    greenDurationSeconds: calcA.duration,
+                    remainingSeconds: calcA.duration,
+                    mode: calcA.mode,
+                    emergencyActive: false,
+                  },
+                  {
+                    laneId: 'lane_b',
+                    label: 'Southbound Lane B',
+                    vehicleCount: laneBCount,
+                    density: calcB.density,
+                    signalState: 'RED',
+                    greenDurationSeconds: calcB.duration,
+                    remainingSeconds: calcB.duration,
+                    mode: calcB.mode,
+                    emergencyActive: false,
+                  },
+                ],
+          };
+
+          return { ...prev, [payload.camera_id]: nextFrame };
+        });
+      },
+      (status) => {
+        setYoloWsStatus(status);
+      }
+    );
+
+    return disconnect;
+  }, [yoloEdgeEnabled, yoloWsUrl, nightMode, snapshot.thresholds]);
+
+  const connectYoloServer = useCallback(
+    (wsUrl: string) => {
+      const trimmed = wsUrl.trim();
+      setYoloWsUrl(trimmed);
+      setYoloEdgeEnabled(true);
+      localStorage.setItem('pothsheba_yolo_ws_url', trimmed);
+      localStorage.setItem('pothsheba_yolo_ws_enabled', 'true');
+      pushToast(`Connecting to YOLOv8 Edge Server (${trimmed})...`, 'info');
+    },
+    [pushToast]
+  );
+
+  const disconnectYoloServer = useCallback(() => {
+    setYoloEdgeEnabled(false);
+    setYoloWsStatus('DISCONNECTED');
+    localStorage.setItem('pothsheba_yolo_ws_enabled', 'false');
+    pushToast('Disconnected from YOLOv8 Edge Server. Local engine active.', 'info');
+  }, [pushToast]);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -868,6 +985,11 @@ export const PothShebaProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         clearToast,
         updateExternalAiConfig,
         runCriticalAiDecision,
+        yoloWsUrl,
+        yoloWsStatus,
+        yoloEdgeEnabled,
+        connectYoloServer,
+        disconnectYoloServer,
         login,
         logout,
         updateProfile,

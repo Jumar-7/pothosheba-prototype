@@ -12,8 +12,14 @@ export const AdminPipelinePage: React.FC = () => {
     runCriticalAiDecision,
     lastDecision,
     selectedCameraId,
+    yoloWsUrl,
+    yoloWsStatus,
+    yoloEdgeEnabled,
+    connectYoloServer,
+    disconnectYoloServer,
   } = usePothSheba();
 
+  const [wsInput, setWsInput] = useState(yoloWsUrl);
   const [enabled, setEnabled] = useState(externalAiConfig.enabled);
   const [providerName, setProviderName] = useState(externalAiConfig.providerName);
   const [endpointUrl, setEndpointUrl] = useState(externalAiConfig.endpointUrl);
@@ -198,6 +204,58 @@ export const AdminPipelinePage: React.FC = () => {
               </div>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Live Python YOLOv8 + DeepSORT Edge Server Connection */}
+      <div className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+            <Cpu className="w-4 h-4 text-[#0F172A]" />
+            <span>YOLOv8 + DeepSORT Edge Server (WebSocket)</span>
+          </div>
+          <span
+            className={`font-mono text-[10px] px-2 py-0.5 rounded font-semibold ${
+              yoloWsStatus === 'CONNECTED'
+                ? 'bg-[#15803D]/10 text-[#15803D]'
+                : yoloWsStatus === 'ERROR'
+                  ? 'bg-[#DC2626]/10 text-[#DC2626]'
+                  : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            {yoloEdgeEnabled ? yoloWsStatus : 'LOCAL ENGINE ACTIVE'}
+          </span>
+        </div>
+
+        <p className="text-xs text-slate-600">
+          Connect a running Python YOLOv8 server (<code>server/yolo_ws_server.py</code>) via WebSocket to stream real-time object detections and bounding boxes directly onto the Live Video canvas.
+        </p>
+
+        <div className="flex flex-wrap gap-2 text-xs">
+          <input
+            type="text"
+            value={wsInput}
+            onChange={(e) => setWsInput(e.target.value)}
+            placeholder="ws://localhost:8765 or wss://your-tunnel-url"
+            className="flex-1 min-w-[260px] px-3 py-2 border border-[#E2E8F0] rounded font-mono text-[11px]"
+          />
+          {!yoloEdgeEnabled ? (
+            <button
+              type="button"
+              onClick={() => connectYoloServer(wsInput)}
+              className="px-4 py-2 bg-[#111111] hover:bg-[#27272A] text-white font-semibold rounded cursor-pointer"
+            >
+              Connect YOLOv8 Server
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={disconnectYoloServer}
+              className="px-4 py-2 border border-[#DC2626]/40 text-[#DC2626] hover:bg-[#DC2626]/5 font-semibold rounded cursor-pointer"
+            >
+              Disconnect Server
+            </button>
+          )}
         </div>
       </div>
 
